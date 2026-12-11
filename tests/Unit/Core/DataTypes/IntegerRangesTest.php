@@ -24,32 +24,48 @@ use Tests\TestCase;
 class IntegerRangesTest extends TestCase
 {
     /**
-     * Each type with its signed and unsigned limits (MySQL's), as given and as held. Values past PHP's int are held
-     * as text.
+     * Each type with its signed and unsigned limits (MySQL's), as digits: some don't fit PHP's int on a 32-bit system,
+     * where a literal would become a float.
      *
      * @return array
      */
     public static function limits(): array
     {
         return [
-            'TinyIntDt' => [TinyIntDt::class, -128, 127, 255],
-            'SmallIntDt' => [SmallIntDt::class, -32768, 32767, 65535],
-            'MediumIntDt' => [MediumIntDt::class, -8388608, 8388607, 16777215],
-            'IntDt' => [IntDt::class, -2147483648, 2147483647, 4294967295],
-            'BigIntDt' => [BigIntDt::class, '-9223372036854775808', PHP_INT_MAX, '18446744073709551615'],
+            'TinyIntDt' => [TinyIntDt::class, '-128', '127', '255'],
+            'SmallIntDt' => [SmallIntDt::class, '-32768', '32767', '65535'],
+            'MediumIntDt' => [MediumIntDt::class, '-8388608', '8388607', '16777215'],
+            'IntDt' => [IntDt::class, '-2147483648', '2147483647', '4294967295'],
+            'BigIntDt' => [BigIntDt::class, '-9223372036854775808', '9223372036854775807', '18446744073709551615'],
         ];
     }
 
     /**
-     * The value one past a limit given as an int or digits
+     * A value as a DataType holds it: an int when its magnitude fits this system's int, else text (so on a 32-bit
+     * system, IntDt's lowest and the unsigned IntDt's highest are text too)
      *
-     * @param int|string $limit
+     * @param string $digits
+     *
+     * @return int|string
+     */
+    private static function held(string $digits): int|string
+    {
+        $magnitude = ltrim($digits, '-');
+        $fits = strlen($magnitude) < strlen((string)PHP_INT_MAX)
+            || (strlen($magnitude) === strlen((string)PHP_INT_MAX) && strcmp($magnitude, (string)PHP_INT_MAX) <= 0);
+
+        return $fits ? (int)$digits : $digits;
+    }
+
+    /**
+     * The value one past a limit given as digits
+     *
+     * @param string $limit
      *
      * @return string
      */
-    private static function onePast(int|string $limit): string
+    private static function onePast(string $limit): string
     {
-        $limit = (string)$limit;
         $negative = str_starts_with($limit, '-');
         $digits = ltrim($limit, '-');
         $i = strlen($digits) - 1;
@@ -68,12 +84,12 @@ class IntegerRangesTest extends TestCase
      */
     #[Test]
     #[DataProvider('limits')]
-    final public function signedHoldsBothEdges(string $type, int|string $min, int|string $max, int|string $unsignedMax): void
+    final public function signedHoldsBothEdges(string $type, string $min, string $max, string $unsignedMax): void
     {
-        $this->assertSame($min, (new $type((string)$min))->getValue());
-        $this->assertSame($max, (new $type((string)$max))->getValue());
-        $this->assertSame($min, (new $type())->getMin());
-        $this->assertSame($max, (new $type())->getMax());
+        $this->assertSame(self::held($min), (new $type($min))->getValue());
+        $this->assertSame(self::held($max), (new $type($max))->getValue());
+        $this->assertSame(self::held($min), (new $type())->getMin());
+        $this->assertSame(self::held($max), (new $type())->getMax());
     }
 
     /**
@@ -83,7 +99,7 @@ class IntegerRangesTest extends TestCase
      */
     #[Test]
     #[DataProvider('limits')]
-    final public function signedRejectsOnePastEitherEdge(string $type, int|string $min, int|string $max, int|string $unsignedMax): void
+    final public function signedRejectsOnePastEitherEdge(string $type, string $min, string $max, string $unsignedMax): void
     {
         foreach ([self::onePast($min), self::onePast($max)] as $value) {
             try {
@@ -102,13 +118,13 @@ class IntegerRangesTest extends TestCase
      */
     #[Test]
     #[DataProvider('limits')]
-    final public function unsignedHoldsBothEdges(string $type, int|string $min, int|string $max, int|string $unsignedMax): void
+    final public function unsignedHoldsBothEdges(string $type, string $min, string $max, string $unsignedMax): void
     {
         $unsigned = ['isSigned' => false];
         $this->assertSame(0, (new $type(0, $unsigned))->getValue());
-        $this->assertSame($unsignedMax, (new $type((string)$unsignedMax, $unsigned))->getValue());
+        $this->assertSame(self::held($unsignedMax), (new $type($unsignedMax, $unsigned))->getValue());
         $this->assertSame(0, (new $type(0, $unsigned))->getMin());
-        $this->assertSame($unsignedMax, (new $type(0, $unsigned))->getMax());
+        $this->assertSame(self::held($unsignedMax), (new $type(0, $unsigned))->getMax());
     }
 
     /**
@@ -118,7 +134,7 @@ class IntegerRangesTest extends TestCase
      */
     #[Test]
     #[DataProvider('limits')]
-    final public function unsignedRejectsNegativesAndOnePastTheTop(string $type, int|string $min, int|string $max, int|string $unsignedMax): void
+    final public function unsignedRejectsNegativesAndOnePastTheTop(string $type, string $min, string $max, string $unsignedMax): void
     {
         foreach (['-1', self::onePast($unsignedMax)] as $value) {
             try {

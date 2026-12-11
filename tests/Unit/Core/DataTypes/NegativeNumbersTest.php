@@ -77,13 +77,17 @@ class NegativeNumbersTest extends TestCase
     /**
      * Given 19-digit negative numbers: the most negative 64-bit value but one, and the most negative
      * When a BigIntDt holds them
-     * Then they are exact: an int while the magnitude fits PHP's int, else text (the magnitude is what's stored, and
-     * 9223372036854775808 is past PHP_INT_MAX).
+     * Then they are exact: an int while the magnitude fits this system's int, else text (the magnitude is what's
+     * stored, and 9223372036854775808 is past PHP_INT_MAX even on a 64-bit system).
      */
     #[Test]
     final public function aLargeNegativeBigInt(): void
     {
-        $this->assertSame(-9223372036854775807, (new BigIntDt('-9223372036854775807'))->getValue());
+        // An int on a 64-bit system; on a 32-bit one it is past PHP's int, so text
+        $this->assertSame(
+            PHP_INT_SIZE >= 8 ? PHP_INT_MIN + 1 : '-9223372036854775807',
+            (new BigIntDt('-9223372036854775807'))->getValue()
+        );
         $this->assertSame('-9223372036854775808', (new BigIntDt('-9223372036854775808'))->getValue());
     }
 
