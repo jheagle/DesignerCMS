@@ -57,7 +57,9 @@ jobs:
           coverage: none
           # The app reads its settings from $_ENV; with the default GPCS the job's env vars would only reach getenv().
           # With E first, phpunit.xml's <env> values only fill in what the job doesn't set.
-          ini-values: variables_order=EGPCS
+          # zend.assertions=1 runs assert() calls, which production php.ini skips (-1): a wrong assert hid that way
+          # (DESI-53). It can't be turned on from phpunit.xml once the ini has it at -1.
+          ini-values: variables_order=EGPCS, zend.assertions=1
 
       - name: Cache Composer packages
         uses: actions/cache@v4
