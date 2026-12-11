@@ -42,6 +42,26 @@ class DecimalDt extends NumberDt
     }
 
     /**
+     * The most digits held, both sides of the point together
+     *
+     * @return int
+     */
+    public function getPrecision(): int
+    {
+        return $this->precision;
+    }
+
+    /**
+     * The digits held after the point
+     *
+     * @return int
+     */
+    public function getScale(): int
+    {
+        return $this->scale;
+    }
+
+    /**
      *
      * @param int $precision
      */
