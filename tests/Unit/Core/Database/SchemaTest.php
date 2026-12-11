@@ -115,7 +115,9 @@ class SchemaTest extends TestCase
         $this->assertFalse($fields['nickname']->hasAttr(Field::NOT_NULL), 'NULL allowed');
         $this->assertNull($fields['nickname']->getDefault(), 'DEFAULT NULL stays null, not an empty string');
         $this->assertNull($fields['email']->getDefault(), 'no default at all');
-        $this->assertSame(0.0, (float)$fields['price']->getDefault(), 'an explicit zero default is kept');
+        $this->assertSame('0.00', $fields['price']->getDefault(), 'an explicit zero default is kept, at the scale');
+        $this->assertSame(10, $fields['price']->getDataType()->getPrecision(), 'DECIMAL(10,2): precision');
+        $this->assertSame(2, $fields['price']->getDataType()->getScale(), 'DECIMAL(10,2): scale');
         $this->assertSame('CA', $fields['code']->getDefault());
         $this->assertSame(2, $fields['code']->getDataType()->getLength());
         $this->assertSame(80, $fields['email']->getDataType()->getLength());

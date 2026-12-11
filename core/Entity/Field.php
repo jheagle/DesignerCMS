@@ -4,6 +4,7 @@ namespace Core\Entity;
 
 use Core\DataTypes\DataType;
 use Core\DataTypes\Interfaces\Potential;
+use Core\DataTypes\Numbers\Doubles\DecimalDt;
 use Core\DataTypes\Numbers\NumberDt;
 use Core\DataTypes\Strings\StringDt;
 
@@ -93,13 +94,13 @@ class Field implements Potential
             // Only Unsigned numbers can have Zero Fill attribute
             $this->attributes |= self::UNSIGNED;
         }
-        // TODO: Implement a way of applying DataType-specific settings
         // Only a known length is passed: a null one would replace the DataType's own default (and the number types
         // only accept an int), so a number field without a length couldn't be made at all
         $settings = ['isSigned' => !$this->hasAttr(self::UNSIGNED)];
         if ($length !== null) {
             $settings['length'] = $length;
         }
+        $settings += self::precisionAndScale($dataType, $sqlType);
         // A null default (a nullable column defaulting to NULL, or no default at all) is kept as null; the DataType then
         // starts from its own empty value, as the DataTypes don't hold null
         $this->dataType = $default === null ? new $dataType(settings: $settings) : new $dataType($default, $settings);
@@ -218,4 +219,27 @@ class Field implements Potential
         return $string . ' )';
     }
 
+    /**
+     * A decimal column's precision and scale, from its SQL type (decimal(8,2) unsigned), for DecimalDt and the types
+     * built on it; else none, and the DataType keeps its own defaults (DESI-54: every DECIMAL column was (10,0)).
+     * DOUBLE and FLOAT without (M,D) give none.
+     *
+     * @param string|DataType|null $dataType
+     * @param string|null $sqlType
+     *
+     * @return array{precision?: int, scale?: int}
+     */
+    private static function precisionAndScale(string|DataType|null $dataType, ?string $sqlType): array
+    {
+        if (
+            $sqlType === null
+            || !is_a($dataType, DecimalDt::class, true)
+            || !preg_match('/^\w+\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/', $sqlType, $match)
+        ) {
+            return [];
+        }
+
+        // decimal(5) is decimal(5,0), as in MySQL
+        return ['precision' => (int)$match[1], 'scale' => (int)($match[2] ?? 0)];
+    }
 }

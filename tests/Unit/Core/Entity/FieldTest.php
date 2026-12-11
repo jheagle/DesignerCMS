@@ -2,6 +2,9 @@
 
 namespace Tests\Unit\Core\Entity;
 
+use Core\DataTypes\Exceptions\ValueOutOfRangeException;
+use Core\DataTypes\Numbers\Doubles\DecimalDt;
+use Core\DataTypes\Numbers\Doubles\DoubleDt;
 use Core\DataTypes\Numbers\Integers\IntDt;
 use Core\DataTypes\Strings\StringDt;
 use Core\DataTypes\Strings\VarCharDt;
@@ -79,5 +82,65 @@ class FieldTest extends TestCase
         $number = new Field('parent_id', IntDt::class, null, null, Field::UNSIGNED);
         $this->assertNull($number->getDefault());
         $this->assertSame(0, $number->getDataType()->getValue());
+    }
+
+    /**
+     * Given a decimal Field with an SQL type
+     * When it is made
+     * Then its DataType has the column's precision and scale, and the default is held at that scale (DESI-54: every
+     * decimal Field was (10,0)).
+     */
+    #[Test]
+    final public function aDecimalTakesItsPrecisionAndScaleFromTheSqlType(): void
+    {
+        $price = new Field('price', DecimalDt::class, '12.5', attributes: Field::UNSIGNED, sqlType: 'decimal(8,2) unsigned');
+        $this->assertSame(8, $price->getDataType()->getPrecision());
+        $this->assertSame(2, $price->getDataType()->getScale());
+        $this->assertSame('12.50', $price->getDefault());
+
+        $whole = new Field('whole', DecimalDt::class, 7, sqlType: 'DECIMAL(5)');
+        $this->assertSame(5, $whole->getDataType()->getPrecision(), 'decimal(5) is decimal(5,0)');
+        $this->assertSame(0, $whole->getDataType()->getScale());
+
+        $ratio = new Field('ratio', DoubleDt::class, '0.125', sqlType: 'double(6,3)');
+        $this->assertSame('0.125', $ratio->getDefault(), 'the types built on DecimalDt too');
+    }
+
+    /**
+     * Given a decimal Field with no (M,D) in its SQL type, or none at all
+     * When it is made
+     * Then its DataType keeps its own default, (10,0).
+     */
+    #[Test]
+    final public function noPrecisionInTheSqlTypeKeepsTheDefault(): void
+    {
+        foreach ([null, 'decimal', 'double'] as $sqlType) {
+            $dataType = (new Field('n', DecimalDt::class, 0, sqlType: $sqlType))->getDataType();
+            $this->assertSame(10, $dataType->getPrecision(), (string)$sqlType);
+            $this->assertSame(0, $dataType->getScale(), (string)$sqlType);
+        }
+    }
+
+    /**
+     * Given a decimal Field whose default doesn't fit the column's precision
+     * When it is made
+     * Then it throws, as MySQL would.
+     */
+    #[Test]
+    final public function aDefaultPastTheColumnsPrecisionThrows(): void
+    {
+        $this->expectException(ValueOutOfRangeException::class);
+        new Field('price', DecimalDt::class, '1234.5', sqlType: 'decimal(5,2)');
+    }
+
+    /**
+     * Given a number Field that isn't a decimal
+     * When its SQL type has a length in brackets
+     * Then no precision or scale is passed (int(11) is a display width).
+     */
+    #[Test]
+    final public function onlyDecimalsTakeAPrecision(): void
+    {
+        $this->assertSame(42, (new Field('id', IntDt::class, 42, sqlType: 'int(11)'))->getDefault());
     }
 }
