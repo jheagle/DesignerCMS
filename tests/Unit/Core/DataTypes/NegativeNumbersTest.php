@@ -94,13 +94,14 @@ class NegativeNumbersTest extends TestCase
     /**
      * Given a negative whole number
      * When a DecimalDt holds it
-     * Then it keeps the sign (fractions are cut on construction: DESI-42).
+     * Then it keeps the sign.
      */
     #[Test]
     final public function decimalsKeepTheirSign(): void
     {
-        $this->assertSame('-3.0', (new DecimalDt(-3))->getValue());
-        $this->assertSame('3.0', (new DecimalDt(3))->getValue());
+        $this->assertSame('-3', (new DecimalDt(-3))->getValue());
+        $this->assertSame('3', (new DecimalDt(3))->getValue());
+        $this->assertSame('-3.0', (new DecimalDt(-3, ['precision' => 5, 'scale' => 1]))->getValue());
     }
 
     /**
@@ -111,7 +112,7 @@ class NegativeNumbersTest extends TestCase
     #[Test]
     final public function decimalSetValueKeepsItsSign(): void
     {
-        $decimal = new DecimalDt(5);
+        $decimal = new DecimalDt(5, ['precision' => 5, 'scale' => 1]);
         $decimal->setValue(-3);
         $this->assertSame('-3.0', $decimal->getValue());
         $decimal->setValue(4);
@@ -119,16 +120,16 @@ class NegativeNumbersTest extends TestCase
     }
 
     /**
-     * Given a negative decimal cut to its precision
-     * When it is rebuilt
-     * Then it keeps its sign: the negative is the mirror of the positive. (How the cut itself works, keeping the
-     * lowest digits, belongs to DESI-42.)
+     * Given a negative decimal rounded to its scale
+     * When it is held
+     * Then it keeps its sign: the negative is the mirror of the positive (rounding is half away from zero, DESI-42).
      */
     #[Test]
-    final public function aCutDecimalKeepsItsSign(): void
+    final public function aRoundedDecimalKeepsItsSign(): void
     {
-        $settings = ['precision' => 2, 'scale' => 0];
-        $positive = (new DecimalDt(123, $settings))->getValue();
-        $this->assertEquals('-' . $positive, (new DecimalDt(-123, $settings))->getValue());
+        $settings = ['precision' => 5, 'scale' => 2];
+        $positive = (new DecimalDt('12.345', $settings))->getValue();
+        $this->assertSame('12.35', $positive);
+        $this->assertSame('-' . $positive, (new DecimalDt('-12.345', $settings))->getValue());
     }
 }

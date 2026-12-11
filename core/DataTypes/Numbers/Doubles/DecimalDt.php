@@ -2,6 +2,7 @@
 
 namespace Core\DataTypes\Numbers\Doubles;
 
+use Core\DataTypes\Exceptions\ValueOutOfRangeException;
 use Core\DataTypes\Numbers\NumberDt;
 
 /**
@@ -18,16 +19,17 @@ class DecimalDt extends NumberDt
 
     /**
      *
-     * @param mixed|number $value
+     * @param mixed $value A number, or its digits as text (an int type here cut the fraction off: DESI-42)
      * @param array $settings
      */
-    public function __construct(int $value = 0, array $settings = [])
+    public function __construct(mixed $value = 0, array $settings = [])
     {
         parent::__construct($value, $settings);
         $settings = array_merge(
             [
-                'precision' => 65,
-                'scale' => 50,
+                // MySQL's DECIMAL default: DECIMAL is DECIMAL(10,0) (DESI-42)
+                'precision' => 10,
+                'scale' => 0,
                 'length' => 0,
                 'isSigned' => true,
             ],
@@ -79,36 +81,108 @@ class DecimalDt extends NumberDt
     }
 
     /**
+     * Hold a decimal, worked on as digits on each side of the point, so nothing is lost to PHP's int or float
+     * (DESI-42, as MySQL's DECIMAL in strict mode):
+     * - a fraction longer than the scale is rounded half away from zero (12.756 at scale 2 is 12.76), carrying into
+     *   the whole part;
+     * - a whole part longer than precision - scale, or a negative for an unsigned type, throws and leaves the old
+     *   value.
+     * Held as text, padded to the scale as MySQL shows it (12.5 at scale 2 is '12.50'); at scale 0 there is no
+     * point ('123').
      *
      * @param mixed $value
      *
-     * @return int|string
+     * @return int|string The magnitude stored (the sign is in isNegative)
+     *
+     * @throws ValueOutOfRangeException
      */
     public function setValue(mixed $value): int|string
     {
-        $this->isNegative = strstr($value, '-') && $this->isSigned;
-        $number = parent::setValue($value);
-        $numParts = explode('.', (string)$number);
-        if (count($numParts) < 2) {
-            $numParts[1] = '0';
-        }
-        if (strlen($numParts[0]) < 1) {
-            $numParts[0] = '0';
-        }
-        $valueChange = strlen($numParts[1]) > $this->scale;
-        $numParts[1] = substr($numParts[1], 0, $this->scale);
+        $text = self::withoutExponent(trim((string)$value));
+        $isNegative = str_starts_with($text, '-');
+        [$whole, $fraction] = array_pad(explode('.', (string)preg_replace($this->filter, '', $text), 2), 2, '');
+        $fraction = str_replace('.', '', $fraction);
+        $whole = ltrim($whole, '0');
 
-        $removeDigits = strlen($numParts[0]) + strlen(
-                $numParts[1]
-            ) - $this->precision;
-        if ($removeDigits > 0) {
-            $valueChange = true;
-            $numParts[0] = substr($numParts[0], $removeDigits);
+        if (strlen($fraction) > $this->scale) {
+            $roundUp = $fraction[$this->scale] >= '5';
+            $fraction = substr($fraction, 0, $this->scale);
+            if ($roundUp) {
+                // Add one at the last kept digit, carrying through the fraction into the whole part
+                $digits = self::plusOne($whole . $fraction);
+                $whole = ltrim(substr($digits, 0, strlen($digits) - $this->scale), '0');
+                $fraction = substr($digits, strlen($digits) - $this->scale);
+            }
         }
-        // The rebuilt number goes through setValue again, which reads the sign from the text: keep the '-' (DESI-40)
-        $prefix = $this->isNegative ? '-' : '';
 
-        return parent::setValue($prefix . implode('.', $numParts));
+        $isZero = trim($whole . $fraction, '0') === '';
+        $isNegative = $isNegative && !$isZero;
+        $wholeDigits = $this->precision - $this->scale;
+        if (strlen($whole) > $wholeDigits || ($isNegative && !$this->isSigned)) {
+            throw new ValueOutOfRangeException(
+                sprintf(
+                    '%s(%d,%d)%s holds up to %d digits before the point; %s%s.%s is out of range',
+                    static::class,
+                    $this->precision,
+                    $this->scale,
+                    $this->isSigned ? '' : ' unsigned',
+                    $wholeDigits,
+                    $isNegative ? '-' : '',
+                    $whole === '' ? '0' : $whole,
+                    $fraction === '' ? '0' : $fraction
+                )
+            );
+        }
+
+        $magnitude = ($whole === '' ? '0' : $whole) . ($this->scale === 0 ? '' : '.' . str_pad($fraction, $this->scale, '0'));
+        $this->isNegative = $isNegative;
+        // The parts too, for getValueSplit(): they drop zeros at the start of a part, so the value isn't read from them
+        parent::setPreservedValue($magnitude);
+
+        return $this->value = $magnitude;
+    }
+
+    /**
+     * Add one to a whole number given as digits ('' is 0)
+     *
+     * @param string $digits
+     *
+     * @return string
+     */
+    protected static function plusOne(string $digits): string
+    {
+        $i = strlen($digits) - 1;
+        while ($i >= 0 && $digits[$i] === '9') {
+            $digits[$i--] = '0';
+        }
+
+        return $i < 0 ? '1' . $digits : substr_replace($digits, (string)((int)$digits[$i] + 1), $i, 1);
+    }
+
+    /**
+     * Write a number given with an exponent (1.5E-7, as PHP writes small and large floats) as plain digits;
+     * anything else is returned unchanged
+     *
+     * @param string $text
+     *
+     * @return string
+     */
+    protected static function withoutExponent(string $text): string
+    {
+        if (!preg_match('/^([+-]?)(\d*)(?:\.(\d*))?e([+-]?\d+)$/i', $text, $parts)) {
+            return $text;
+        }
+        [, $sign, $whole, $fraction, $exponent] = $parts;
+        $digits = $whole . $fraction;
+        $point = strlen($whole) + (int)$exponent;
+        if ($point <= 0) {
+            return $sign . '0.' . str_repeat('0', -$point) . $digits;
+        }
+        if ($point >= strlen($digits)) {
+            return $sign . str_pad($digits, $point, '0');
+        }
+
+        return $sign . substr($digits, 0, $point) . '.' . substr($digits, $point);
     }
 
 }
