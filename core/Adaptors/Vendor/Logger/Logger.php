@@ -176,7 +176,7 @@ class Logger extends Adaptor implements LoggerInterface
         }
         foreach (Config::get('logger.handlers', []) as $handler) {
             $handlerClass = self::HANDLERS[$handler['type']];
-            assert($handlerClass instanceof Adaptor);
+            assert(is_a($handlerClass, Adaptor::class, true)); // a class name, so not instanceof (DESI-53)
             $newInstance->classInstance->pushHandler(
                 $handlerClass::instantiate()
                     ->with(Pure::dotGet($handler, 'context'))
