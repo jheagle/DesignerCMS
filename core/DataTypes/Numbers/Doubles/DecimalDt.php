@@ -27,8 +27,9 @@ class DecimalDt extends NumberDt
         parent::__construct($value, $settings);
         $settings = array_merge(
             [
-                'precision' => 65,
-                'scale' => 50,
+                // MySQL's DECIMAL default: DECIMAL is DECIMAL(10,0) (DESI-42)
+                'precision' => 10,
+                'scale' => 0,
                 'length' => 0,
                 'isSigned' => true,
             ],
@@ -86,8 +87,8 @@ class DecimalDt extends NumberDt
      *   the whole part;
      * - a whole part longer than precision - scale, or a negative for an unsigned type, throws and leaves the old
      *   value.
-     * Held as text: the whole part, a point, then the fraction as given, or '0' when there is none (3 is '3.0').
-     * At scale 0 there is no point (123).
+     * Held as text, padded to the scale as MySQL shows it (12.5 at scale 2 is '12.50'); at scale 0 there is no
+     * point ('123').
      *
      * @param mixed $value
      *
@@ -133,7 +134,7 @@ class DecimalDt extends NumberDt
             );
         }
 
-        $magnitude = ($whole === '' ? '0' : $whole) . ($this->scale === 0 ? '' : '.' . ($fraction === '' ? '0' : $fraction));
+        $magnitude = ($whole === '' ? '0' : $whole) . ($this->scale === 0 ? '' : '.' . str_pad($fraction, $this->scale, '0'));
         $this->isNegative = $isNegative;
         // The parts too, for getValueSplit(): they drop zeros at the start of a part, so the value isn't read from them
         parent::setPreservedValue($magnitude);

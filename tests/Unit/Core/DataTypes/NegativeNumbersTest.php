@@ -99,8 +99,9 @@ class NegativeNumbersTest extends TestCase
     #[Test]
     final public function decimalsKeepTheirSign(): void
     {
-        $this->assertSame('-3.0', (new DecimalDt(-3))->getValue());
-        $this->assertSame('3.0', (new DecimalDt(3))->getValue());
+        $this->assertSame('-3', (new DecimalDt(-3))->getValue());
+        $this->assertSame('3', (new DecimalDt(3))->getValue());
+        $this->assertSame('-3.0', (new DecimalDt(-3, ['precision' => 5, 'scale' => 1]))->getValue());
     }
 
     /**
@@ -111,7 +112,7 @@ class NegativeNumbersTest extends TestCase
     #[Test]
     final public function decimalSetValueKeepsItsSign(): void
     {
-        $decimal = new DecimalDt(5);
+        $decimal = new DecimalDt(5, ['precision' => 5, 'scale' => 1]);
         $decimal->setValue(-3);
         $this->assertSame('-3.0', $decimal->getValue());
         $decimal->setValue(4);

@@ -37,20 +37,37 @@ class DecimalValuesTest extends TestCase
     }
 
     /**
-     * Given a decimal type
+     * Given a decimal type with a scale
      * When it is made with a fraction, as text or as a float
-     * Then it keeps the fraction, zeros and sign included.
+     * Then it keeps the fraction, zeros and sign included, padded to the scale as MySQL shows it.
      */
     #[Test]
     #[DataProvider('decimalTypes')]
     final public function theFractionIsKept(string $type): void
     {
-        $this->assertSame('12.75', (new $type('12.75'))->getValue());
-        $this->assertSame('12.75', (new $type(12.75))->getValue());
-        $this->assertSame('-2.5', (new $type('-2.5'))->getValue());
-        $this->assertSame('12.05', (new $type('12.05'))->getValue());
-        $this->assertSame('-0.001', (new $type('-0.001'))->getValue());
-        $this->assertSame('0.5', (new $type('.5'))->getValue());
+        $settings = ['precision' => 10, 'scale' => 3];
+        $this->assertSame('12.750', (new $type('12.75', $settings))->getValue());
+        $this->assertSame('12.750', (new $type(12.75, $settings))->getValue());
+        $this->assertSame('-2.500', (new $type('-2.5', $settings))->getValue());
+        $this->assertSame('12.050', (new $type('12.05', $settings))->getValue());
+        $this->assertSame('-0.001', (new $type('-0.001', $settings))->getValue());
+        $this->assertSame('0.500', (new $type('.5', $settings))->getValue());
+        $this->assertSame('3.000', (new $type(3, $settings))->getValue());
+    }
+
+    /**
+     * Given a DecimalDt with no precision or scale
+     * When it is made
+     * Then it is MySQL's DECIMAL default, (10,0): whole numbers, up to 10 digits.
+     */
+    #[Test]
+    final public function theDefaultIsMysqlsTenAndZero(): void
+    {
+        $this->assertSame('3', (new DecimalDt(3))->getValue());
+        $this->assertSame('13', (new DecimalDt('12.5'))->getValue());
+        $this->assertSame('9999999999', (new DecimalDt('9999999999'))->getValue());
+        $this->expectException(ValueOutOfRangeException::class);
+        new DecimalDt('10000000000');
     }
 
     /**
@@ -70,6 +87,8 @@ class DecimalValuesTest extends TestCase
             'negative to scale 0' => ['-2.5', 3, 0, '-3'],
             'a negative that rounds to zero has no sign' => ['-0.004', 5, 2, '0.00'],
             'at the scale, unchanged' => ['1.23', 5, 2, '1.23'],
+            'shorter than the scale, padded' => ['12.5', 5, 2, '12.50'],
+            'whole number, padded' => ['3', 5, 2, '3.00'],
         ];
     }
 
@@ -153,8 +172,9 @@ class DecimalValuesTest extends TestCase
     #[Test]
     final public function exponentsAreReadAsDigits(): void
     {
-        $this->assertSame('0.00000015', (new DecimalDt(1.5e-7))->getValue());
-        $this->assertSame('-0.00000015', (new DecimalDt('-1.5E-7'))->getValue());
-        $this->assertSame('1500000000000.0', (new DecimalDt('1.5e12'))->getValue());
+        $small = ['precision' => 10, 'scale' => 8];
+        $this->assertSame('0.00000015', (new DecimalDt(1.5e-7, $small))->getValue());
+        $this->assertSame('-0.00000015', (new DecimalDt('-1.5E-7', $small))->getValue());
+        $this->assertSame('1500000000000.0', (new DecimalDt('1.5e12', ['precision' => 15, 'scale' => 1]))->getValue());
     }
 }
